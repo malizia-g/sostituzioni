@@ -162,9 +162,7 @@ function espandiAssenze_(ss, data, orario) {
     }
 
     foglio.getRange(riga._riga, 1, 1, nuove[0].length).setValues([nuove[0]]);
-    if (nuove.length > 1) {
-      foglio.getRange(foglio.getLastRow() + 1, 1, nuove.length - 1, nuove[0].length).setValues(nuove.slice(1));
-    }
+    accodaRighe_(foglio, nuove.slice(1));
   });
 }
 

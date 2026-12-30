@@ -13,9 +13,12 @@ let fusoFoglio = 'Europe/Rome';
 // ---- foglio finto --------------------------------------------------------
 function Foglio(valori) { this.v = valori; }
 Foglio.prototype.getLastRow = function () { return this.v.length; };
+Foglio.prototype.getMaxRows = function () { return this.max || 1000; };
+Foglio.prototype.insertRowsAfter = function (dopo, quante) { this.max = this.getMaxRows() + quante; };
 Foglio.prototype.getLastColumn = function () { return this.v[0].length; };
 Foglio.prototype.getRange = function (r, c, nr, nc) {
   const self = this;
+  assert.ok(r + (nr || 1) - 1 <= self.getMaxRows(), 'scrittura oltre l\'ultima riga del foglio');
   nr = nr === undefined ? 1 : nr;
   nc = nc === undefined ? 1 : nc;
   return {

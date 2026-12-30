@@ -252,9 +252,7 @@ function registraStorico_(ss, data, assenze, url, registro) {
         String(a.criterio).replace(MARCA_AUTO, ''), generatoIl, url, registro];
     });
 
-  if (righe.length) {
-    foglio.getRange(foglio.getLastRow() + 1, 1, righe.length, INTESTAZIONI.STORICO.length).setValues(righe);
-  }
+  accodaRighe_(foglio, righe);
 }
 
 /**

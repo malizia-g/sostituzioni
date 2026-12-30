@@ -82,6 +82,15 @@ function leggiFoglio_(ss, nomeFoglio) {
   });
 }
 
+/** Aggiunge righe in fondo al foglio: scrivere oltre l'ultima riga esistente darebbe errore. */
+function accodaRighe_(foglio, righe) {
+  if (!righe.length) { return; }
+  const prima = foglio.getLastRow() + 1;
+  const mancanti = prima + righe.length - 1 - foglio.getMaxRows();
+  if (mancanti > 0) { foglio.insertRowsAfter(foglio.getMaxRows(), mancanti + 200); }
+  foglio.getRange(prima, 1, righe.length, righe[0].length).setValues(righe);
+}
+
 /** Numero d'ora come intero, tollerante a formati tipo "3ª" o "3". */
 function aOra_(valore) {
   const n = parseInt(String(valore).replace(/[^0-9]/g, ''), 10);

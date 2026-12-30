@@ -8,11 +8,14 @@ const fintoDoc = require('./documento_finto.js')();
 function Foglio(v) { this.v = v; }
 Foglio.prototype = {
   getLastRow: function () { return this.v.length; },
+  getMaxRows: function () { return this.max || 1000; },
+  insertRowsAfter: function (dopo, quante) { this.max = this.getMaxRows() + quante; },
   getLastColumn: function () { return this.v[0].length; },
   deleteRow: function (r) { this.v.splice(r - 1, 1); },
   appendRow: function (r) { this.v.push(r); },
   getRange: function (r, c, nr, nc) {
     const v = this.v;
+    assert.ok(r + (nr || 1) - 1 <= this.getMaxRows(), 'scrittura oltre l\'ultima riga del foglio');
     return {
       getValues: function () {
         const out = [];
@@ -77,6 +80,7 @@ fogli['Assenti'] = new Foglio([api.INTESTAZIONI.ASSENTI,
 api.creaDocumentoModello();
 assert.strictEqual(fogli['Impostazioni'].v[1][1], 'doc1', 'l\'ID del modello finisce nelle impostazioni');
 
+fogli['Storico'].max = 2; // foglio quasi pieno: le righe vanno aggiunte
 const primo = api.creaDocumento_(MAR);
 const corpo = fintoDoc.documenti.doc2.corpo;
 const testo = corpo.getText();

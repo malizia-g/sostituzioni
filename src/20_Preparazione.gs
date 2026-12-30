@@ -6,6 +6,8 @@
 /** Voce di menu "Prepara il foglio". */
 function preparaFoglio() {
   const ss = SpreadsheetApp.getActive();
+  // Con un altro fuso, al mattino presto "oggi" sarebbe ancora il giorno prima.
+  ss.setSpreadsheetTimeZone('Europe/Rome');
 
   preparaImpostazioni_(ss);
   const imp = leggiImpostazioni_(ss);
