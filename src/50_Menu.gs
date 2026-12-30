@@ -11,6 +11,7 @@ function onOpen() {
     .addItem('🔎  Solo calcolo (proposte nel foglio)', 'calcolaProposte')
     .addItem('📄  Solo documento (da ciò che c\'è nel foglio)', 'generaSoloDocumento')
     .addItem('🧹  Azzera le proposte del giorno', 'azzeraProposte')
+    .addItem('🗄️  Archivia i giorni passati', 'archiviaGiorniPassati')
     .addSeparator()
     .addItem('🧩  Prepara il foglio', 'preparaFoglio')
     .addItem('🗎  Crea documento modello', 'creaDocumentoModello')
@@ -77,6 +78,39 @@ function azzeraProposte() {
     avvisa_('Fatto', 'Azzerate ' + assenze.length + ' righe del ' + dataItaliana_(data) + '.');
   } catch (errore) {
     avvisa_('Impossibile completare', errore.message);
+  }
+}
+
+/** Sposta nel foglio Archivio le assenze dei giorni precedenti a oggi, dopo una conferma. */
+function archiviaGiorniPassati() {
+  const lucchetto = LockService.getDocumentLock();
+  if (!lucchetto.tryLock(30000)) {
+    avvisa_('Attendi', 'Un\'altra elaborazione è in corso. Riprova fra qualche secondo.');
+    return;
+  }
+  try {
+    const ss = SpreadsheetApp.getActive();
+    const oggi = new Date();
+    const anteprima = selezionaPassate_(ss, oggi);
+    if (!anteprima.passate.length) {
+      avvisa_('Niente da archiviare', 'Nel foglio "' + FOGLI.ASSENTI + '" non ci sono giorni precedenti a oggi.');
+      return;
+    }
+    const ui = SpreadsheetApp.getUi();
+    const risposta = ui.alert('Archivia i giorni passati',
+      'Sposto nel foglio "' + FOGLI.ARCHIVIO + '" ' + anteprima.passate.length + ' righe (' + anteprima.giorni.join(', ') + ').' +
+      (anteprima.senzaDocumento.length ? '\n\nAttenzione: per questi giorni non risulta creato il documento: ' +
+        anteprima.senzaDocumento.join(', ') + '.' : '') + '\n\nProcedo?', ui.ButtonSet.YES_NO);
+    if (risposta !== ui.Button.YES) { return; }
+    // Si rilegge: durante la conferma qualcuno può aver modificato il foglio.
+    const selezione = selezionaPassate_(ss, oggi);
+    spostaInArchivio_(ss, selezione);
+    avvisa_('Fatto', 'Righe archiviate: ' + selezione.passate.length + '. Righe rimaste in "' + FOGLI.ASSENTI + '": ' +
+      selezione.restanti.length + '.');
+  } catch (errore) {
+    avvisa_('Impossibile completare', errore.message);
+  } finally {
+    lucchetto.releaseLock();
   }
 }
 

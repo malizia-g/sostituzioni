@@ -13,6 +13,7 @@ const FOGLI = {
   CONSIGLI: 'Consigli di classe',
   ORARIO: 'Orario',
   USCITE: 'Classi in uscita',
+  ARCHIVIO: 'Archivio',
   STORICO: 'Storico',
   IMPOSTAZIONI: 'Impostazioni',
   ELENCHI: 'Elenchi'

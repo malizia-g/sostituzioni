@@ -29,7 +29,8 @@ function creaDocumento_(data) {
   const assenze = leggiAssenzeDelGiorno_(ss, data);
 
   if (!assenze.length) {
-    throw new Error('Nessuna assenza registrata per il ' + dataItaliana_(data) + '.');
+    throw new Error('Nessuna assenza registrata per il ' + dataItaliana_(data) + '.\n' +
+      'Se il giorno è già archiviato, riporta le sue righe dal foglio "' + FOGLI.ARCHIVIO + '".');
   }
 
   const idModello = imp.testo('ID documento template');

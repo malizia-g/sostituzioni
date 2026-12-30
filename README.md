@@ -14,6 +14,7 @@ consiglio di quella classe o della stessa disciplina.
 | **Disponibilità** | Ore a disposizione di ciascun docente | a inizio anno, aggiornato all'occorrenza |
 | **Orario** | Lezioni di tutti i docenti | a inizio anno e a ogni cambio di orario |
 | **Consigli di classe** | Docente / classe / disciplina | a inizio anno |
+| **Archivio** | Assenze dei giorni passati | dal menu *Archivia i giorni passati* |
 | **Storico** | Registro delle sostituzioni già disposte | automatico |
 | **Impostazioni** | Intestazione, modello, cartella, pesi | una volta |
 | *Elenchi* (nascosto) | Alimenta i menu a tendina | automatico |
@@ -170,7 +171,8 @@ a destra ▸ **Assegna script** ▸ scrivi `calcolaECreaDocumento`.
 
 Le altre voci di menu servono a separare i due passaggi: **Solo calcolo** scrive le
 proposte nel foglio senza creare nulla su Drive, **Solo documento** genera il prospetto
-da quello che c'è nel foglio, **Azzera le proposte del giorno** ricomincia da capo.
+da quello che c'è nel foglio, **Azzera le proposte del giorno** ricomincia da capo,
+**Archivia i giorni passati** sposta nel foglio *Archivio* le righe con data precedente a oggi.
 
 Rigenerare il documento per uno stesso giorno sostituisce le righe di quel giorno nello
 Storico, quindi il conteggio dei carichi non viene falsato.

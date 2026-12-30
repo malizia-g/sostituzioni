@@ -26,6 +26,10 @@ Foglio.prototype = {
         }
         return out;
       },
+      clearContent: function () {
+        for (let i = 0; i < (nr || 1); i++) { for (let j = 0; j < (nc || 1); j++) { if (v[r - 1 + i]) { v[r - 1 + i][c - 1 + j] = ''; } } }
+        while (v.length && v[v.length - 1].every(function (x) { return x === ''; })) { v.pop(); }
+      },
       setValue: function (x) { v[r - 1][c - 1] = x; },
       setValues: function (b) {
         b.forEach(function (riga, i) {
@@ -52,8 +56,8 @@ const src = path.join(__dirname, '..', 'src');
 const codice = fs.readdirSync(src).filter(function (f) { return /\.gs$/.test(f) && !/^(20|50)/.test(f); }).sort()
   .map(function (f) { return fs.readFileSync(path.join(src, f), 'utf8'); }).join('\n');
 const api = new Function('SpreadsheetApp', 'Utilities', 'Logger', 'DocumentApp', 'DriveApp', 'intestazioni_',
-  codice + '\nreturn { creaDocumento_, creaDocumentoModello, calcolaSostituzioni_, motivazione_, INTESTAZIONI };')(
-  { getActive: function () { return ss; } }, Utilities, { log: function () {} }, fintoDoc.DocumentApp, fintoDoc.DriveApp,
+  codice + '\nreturn { creaDocumento_, creaDocumentoModello, calcolaSostituzioni_, motivazione_, INTESTAZIONI, selezionaPassate_, spostaInArchivio_ };')(
+  { getActive: function () { return ss; }, flush: function () {} }, Utilities, { log: function () {} }, fintoDoc.DocumentApp, fintoDoc.DriveApp,
   function (foglio, testata) { foglio.v[0] = testata.slice(); });
 
 const MAR = new Date(2026, 8, 15, 12);
@@ -107,4 +111,19 @@ assert.strictEqual(api.creaDocumento_(MER).registro, '8');
 assert.ok(!/in uscita|AVVISI/.test(fintoDoc.documenti.doc4.corpo.getText()), 'senza uscite il paragrafo degli avvisi sparisce');
 assert.strictEqual(api.motivazione_('Auto · consiglio di classe (Recupero permesso)'), 'Consiglio di classe; recupero permesso');
 assert.strictEqual(api.motivazione_('Auto · docente a disposizione (Classe in uscita)'), 'Libero per uscita');
+// Archivio: passano solo i giorni precedenti a oggi, le righe senza data restano.
+fogli['Archivio'] = new Foglio([api.INTESTAZIONI.ASSENTI.slice()]);
+const GIO = new Date(2026, 8, 17, 12);
+fogli['Assenti'].v.splice(3, 0, riga('', 1, '3A', 'Rossi Anna', '', '', ''), riga(new Date(2026, 8, 14, 12), 1, '3A', 'Rossi Anna', '', '', ''));
+fogli['Assenti'].v.push(riga(GIO, 1, '3A', 'Rossi Anna', '', '', ''));
+const prima = fogli['Assenti'].v.length - 1;
+const storicoPrima = fogli['Storico'].v.length;
+const sel = api.selezionaPassate_(ss, GIO);
+assert.deepStrictEqual(sel.senzaDocumento, ['14/09/2026']);
+assert.strictEqual(sel.restanti.length, 2, 'restano oggi e la riga senza data');
+api.spostaInArchivio_(ss, sel);
+assert.strictEqual(fogli['Assenti'].v.length - 1, 2);
+assert.strictEqual(fogli['Archivio'].v.length - 1, prima - 2, 'nessuna riga persa');
+assert.strictEqual(fogli['Storico'].v.length, storicoPrima);
+assert.strictEqual(api.selezionaPassate_(ss, GIO).passate.length, 0, 'ripetere non sposta altro');
 console.log('\nTutte le verifiche superate.');

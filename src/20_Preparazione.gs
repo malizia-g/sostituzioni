@@ -14,11 +14,12 @@ function preparaFoglio() {
   const oreMax = Math.max(1, imp.numero('Numero di ore giornaliere') || 8);
 
   preparaConsigli_(ss);
+  preparaOrario_(ss, oreMax);
   preparaElenchi_(ss); // prima dei fogli che ne usano le colonne per i menu a tendina
   preparaAssenti_(ss, oreMax);
   preparaDisponibilita_(ss, oreMax);
-  preparaOrario_(ss, oreMax);
   preparaUscite_(ss, oreMax);
+  preparaArchivio_(ss);
   preparaStorico_(ss);
   ordinaFogli_(ss);
 
@@ -62,7 +63,11 @@ function preparaAssenti_(ss, oreMax) {
   foglio.getRange(2, COL_ASSENTI.DATA, righe, 1).setNumberFormat('dd/mm/yyyy');
   // Formato testo: "2-4" non deve diventare il 2 aprile.
   foglio.getRange(2, COL_ASSENTI.ORA, righe, 1).setNumberFormat('@').setHorizontalAlignment('center');
-  validazioneElenco_(foglio.getRange(2, COL_ASSENTI.ORA, righe, 1), serieOre_(oreMax));
+  // Niente menu a tendina: sono valide anche forme come "2-4" e "1, 3".
+  foglio.getRange(2, COL_ASSENTI.ORA, righe, 1).setDataValidation(SpreadsheetApp.newDataValidation()
+    .requireFormulaSatisfied('=REGEXMATCH(TO_TEXT($B2);"^ *[0-9]+ª?( *[-,;] *[0-9]+ª?)* *$")')
+    .setHelpText('Un\'ora (3), un intervallo (2-4) o un elenco (1, 3). Vuoto = tutta la giornata.')
+    .setAllowInvalid(true).build());
   foglio.getRange(1, COL_ASSENTI.ORA).setNote('Con il foglio "Orario" compilato bastano data e docente: ' +
     'le ore e le classi si aggiungono da sole.\nPer un\'assenza parziale scrivi le ore ("2-4" oppure "1, 3") ' +
     'e scegli il tipo "' + TIPO_PERMESSO_ORARIO + '".');
@@ -80,12 +85,12 @@ function preparaAssenti_(ss, oreMax) {
   // Evidenzia in giallo entrate posticipate e uscite anticipate: vanno comunicate alle famiglie.
   const intervallo = foglio.getRange(2, 1, righe, INTESTAZIONI.ASSENTI.length);
   const orarioRidotto = SpreadsheetApp.newConditionalFormatRule()
-    .whenFormulaSatisfied('=REGEXMATCH(TO_TEXT($H2),"^(ENTRA|ESCE)")')
+    .whenFormulaSatisfied('=REGEXMATCH(TO_TEXT($H2);"^(ENTRA|ESCE)")')
     .setBackground('#fff2cc')
     .setRanges([intervallo])
     .build();
   const regola = SpreadsheetApp.newConditionalFormatRule()
-    .whenFormulaSatisfied('=AND($D2<>"",$H2="")')
+    .whenFormulaSatisfied('=AND($D2<>"";$H2="")')
     .setBackground('#fce8e6')
     .setRanges([intervallo])
     .build();
@@ -152,6 +157,17 @@ function preparaUscite_(ss, oreMax) {
   return foglio;
 }
 
+/** Assenze dei giorni passati, spostate qui dal menu "Archivia i giorni passati". */
+function preparaArchivio_(ss) {
+  const foglio = foglioOCrea_(ss, FOGLI.ARCHIVIO);
+  intestazioni_(foglio, INTESTAZIONI.ASSENTI);
+  const righe = Math.max(foglio.getMaxRows() - 1, 1);
+  foglio.getRange(2, COL_ASSENTI.DATA, righe, 1).setNumberFormat('dd/mm/yyyy');
+  foglio.getRange(2, COL_ASSENTI.ORA, righe, 1).setNumberFormat('@').setHorizontalAlignment('center');
+  larghezze_(foglio, [95, 55, 90, 200, 180, 130, 220, 200, 260]);
+  return foglio;
+}
+
 function preparaStorico_(ss) {
   const foglio = foglioOCrea_(ss, FOGLI.STORICO);
   intestazioni_(foglio, INTESTAZIONI.STORICO);
@@ -171,16 +187,23 @@ function preparaElenchi_(ss) {
   foglio.clear();
   foglio.getRange(1, 1, 1, 3).setValues([['Classi', 'Docenti', 'Discipline']]).setFontWeight('bold');
 
-  // IFERROR: finché i consigli di classe sono vuoti la formula non deve mostrare errori.
-  const consigli = "'" + FOGLI.CONSIGLI + "'";
-  ['A', 'B', 'C'].forEach(function (colonna, indice) {
-    foglio.getRange(2, indice + 1).setFormula(
-      '=IFERROR(SORT(UNIQUE(FILTER(' + consigli + '!' + colonna + '2:' + colonna + ', ' +
-      consigli + '!' + colonna + '2:' + colonna + '<>""))), "")');
+  // IFERROR: finché i fogli sono vuoti la formula non deve mostrare errori.
+  // Gli argomenti sono separati da ";": con la virgola la formula non funziona nei fogli
+  // in italiano, mentre il punto e virgola è accettato con qualunque impostazione.
+  // Colonne corrispondenti in "Consigli di classe" e "Orario" (che contiene anche classi abbinate).
+  [['A', 'D', ';"//"'], ['B', 'A', ''], ['C', 'E', '']].forEach(function (colonne, indice) {
+    foglio.getRange(2, indice + 1).setFormula(formulaElenco_(colonne[0], colonne[1], colonne[2]));
   });
 
   foglio.hideSheet();
   return foglio;
+}
+
+/** Valori unici, in ordine, di una colonna dei consigli di classe e della corrispondente dell'orario. */
+function formulaElenco_(colonnaConsigli, colonnaOrario, altro) {
+  const area = function (foglio, colonna) { return "'" + foglio + "'!" + colonna + '2:' + colonna; };
+  const valori = '{' + area(FOGLI.CONSIGLI, colonnaConsigli) + ';' + area(FOGLI.ORARIO, colonnaOrario) + altro + '}';
+  return '=IFERROR(QUERY(SORT(UNIQUE(' + valori + '));"select Col1 where Col1 is not null and Col1 <> \'\'";0);"")';
 }
 
 function preparaImpostazioni_(ss) {
@@ -210,7 +233,7 @@ function preparaImpostazioni_(ss) {
 
 /** Mette i fogli nell'ordine di lavoro abituale. */
 function ordinaFogli_(ss) {
-  [FOGLI.ASSENTI, FOGLI.USCITE, FOGLI.DISPONIBILITA, FOGLI.ORARIO, FOGLI.CONSIGLI, FOGLI.STORICO, FOGLI.IMPOSTAZIONI]
+  [FOGLI.ASSENTI, FOGLI.USCITE, FOGLI.DISPONIBILITA, FOGLI.ORARIO, FOGLI.CONSIGLI, FOGLI.ARCHIVIO, FOGLI.STORICO, FOGLI.IMPOSTAZIONI]
     .forEach(function (nome, indice) {
       const foglio = ss.getSheetByName(nome);
       if (foglio) {
