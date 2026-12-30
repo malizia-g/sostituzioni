@@ -110,7 +110,16 @@ function mostraEsito_(data, esito, documento) {
   if (esito) {
     html += '<p>Ore da coprire: <b>' + esito.totale + '</b><br>' +
       'Assegnate automaticamente: <b>' + esito.assegnate + '</b><br>' +
+      (esito.compresenza ? 'Coperte dal compresente: <b>' + esito.compresenza + '</b><br>' : '') +
+      (esito.inUscita ? 'Classe in uscita: <b>' + esito.inUscita + '</b><br>' : '') +
+      (esito.orarioRidotto ? 'Entrata posticipata o uscita anticipata: <b>' + esito.orarioRidotto + '</b><br>' : '') +
       'Confermate a mano: <b>' + esito.manuali + '</b></p>';
+    if (esito.orarioRidotto) {
+      html += '<p style="color:#b06000">Le entrate e le uscite sono proposte: controllale e avvisa le famiglie.</p>';
+    }
+    if (esito.avvisi.length) {
+      html += '<p style="color:#b06000">• ' + esito.avvisi.join('<br>• ') + '</p>';
+    }
     if (esito.aPagamento) {
       html += '<p style="color:#b06000">Di cui a pagamento: <b>' + esito.aPagamento + '</b> ' +
         (esito.aPagamento === 1 ? 'ora' : 'ore') + '.</p>';
@@ -123,7 +132,7 @@ function mostraEsito_(data, esito, documento) {
 
   if (documento) {
     html += '<p>Documento creato: <a href="' + documento.url + '" target="_blank">' +
-      documento.nome + '</a></p>';
+      documento.nome + '</a> (registro n. ' + documento.registro + ')</p>';
   } else {
     html += '<p style="color:#5f6368">Controlla le proposte nel foglio, correggile se serve, ' +
       'poi usa <i>Solo documento</i>.</p>';
@@ -131,7 +140,7 @@ function mostraEsito_(data, esito, documento) {
   html += '</div>';
 
   SpreadsheetApp.getUi().showModalDialog(
-    HtmlService.createHtmlOutput(html).setWidth(430).setHeight(300), 'Sostituzioni');
+    HtmlService.createHtmlOutput(html).setWidth(460).setHeight(380), 'Sostituzioni');
 }
 
 function mostraGuida() {
@@ -139,20 +148,24 @@ function mostraGuida() {
     '<div style="font-family:Google Sans,Roboto,Arial,sans-serif;font-size:13px;line-height:1.6">' +
     '<p><b>Uso quotidiano</b></p>' +
     '<ol>' +
-    '<li>Nel foglio <b>Assenti</b> inserisci una riga per ogni <i>ora</i> da coprire: ' +
-    'data, ora, classe, docente assente, disciplina.</li>' +
+    '<li>Nel foglio <b>Assenti</b> scrivi data e docente: ore, classi e discipline arrivano ' +
+    'dal foglio <b>Orario</b>. Per un\'assenza parziale indica le ore ("2-4") e il tipo <i>Permesso orario</i>.</li>' +
+    '<li>Se una classe è fuori, registrala in <b>Classi in uscita</b>: i suoi docenti si liberano.</li>' +
     '<li>Premi il bottone <b>Genera sostituzioni</b> (o il menu ▶️).</li>' +
     '<li>Le colonne <b>Sostituto</b> e <b>Criterio</b> si compilano da sole e viene creato il documento.</li>' +
     '</ol>' +
     '<p><b>Correzioni manuali</b><br>Se scrivi un nome nella colonna Sostituto e cancelli il ' +
-    'contenuto di Criterio, quella riga viene considerata decisa da te e il calcolo non la tocca più.</p>' +
+    'contenuto di Criterio (o ci scrivi la tua motivazione), quella riga viene considerata decisa da te e il calcolo non la tocca più.</p>' +
     '<p><b>Disponibilità</b><br>Nella colonna <i>Giorno</i> scrivi il giorno della settimana ' +
     '(disponibilità ricorrente da orario) oppure una data precisa (disponibilità straordinaria).</p>' +
+    '<p><b>Quando non serve un sostituto</b><br>Se in classe resta un compresente l\'ora è coperta da lui. ' +
+    'Per le prime e le ultime ore delle classi più grandi può essere proposta l\'entrata posticipata o ' +
+    'l\'uscita anticipata.</p>' +
     '<p><b>Come sceglie il sostituto</b><br>Nell\'ordine: docente del consiglio di classe che insegna ' +
     'la stessa disciplina, docente del consiglio di classe, docente della stessa disciplina, ' +
     'altro docente a disposizione. A parità pesa il tipo di disponibilità e quante sostituzioni ' +
     'ha già fatto. Tutti i parametri sono nel foglio <b>Impostazioni</b>.</p>' +
     '</div>';
   SpreadsheetApp.getUi().showModalDialog(
-    HtmlService.createHtmlOutput(html).setWidth(480).setHeight(420), 'Guida rapida');
+    HtmlService.createHtmlOutput(html).setWidth(500).setHeight(520), 'Guida rapida');
 }

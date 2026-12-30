@@ -62,7 +62,7 @@ const UtilitiesStub = {
   }
 };
 
-const codice = ['00_Configurazione.gs', '10_Utilita.gs', '30_Motore.gs']
+const codice = ['00_Configurazione.gs', '10_Utilita.gs', '25_Orario.gs', '30_Motore.gs']
   .map(function (f) { return fs.readFileSync(path.join(DIR, '..', 'src', f), 'utf8'); })
   .join('\n\n');
 
@@ -109,7 +109,8 @@ fogli['Disponibilità'] = new Foglio([
 fogli['Storico'] = new Foglio([
   ['Data', 'Ora', 'Classe', 'Docente assente', 'Sostituto', 'Criterio', 'Generato il', 'Documento']
 ]);
-fogli['Impostazioni'] = new Foglio([['Impostazione', 'Valore', 'A cosa serve']]);
+fogli['Impostazioni'] = new Foglio([['Impostazione', 'Valore', 'A cosa serve'],
+  ['Max sostituzioni per docente al giorno', '2', '']]);
 
 // ---- esecuzione ----------------------------------------------------------
 const esito = api.calcolaSostituzioni_(LUN);
@@ -256,5 +257,71 @@ assert.strictEqual(perClasse6['4B'], 'Rossi Mario');
 assert.strictEqual(perClasse6['5C'], 'Gialli Paolo', 'il pagato copre la classe rimasta senza nessuno');
 assert.strictEqual(esito6.aPagamento, 1);
 assert.strictEqual(esito6.scoperte.length, 0);
+
+// ---- scenario 7: orario, compresenze, uscite, orario ridotto ----------------
+const ASSENTI = ['Data', 'Ora', 'Classe', 'Docente assente', 'Disciplina', 'Tipo assenza', 'Note', 'Sostituto', 'Criterio'];
+const DISP = ['Docente', 'Giorno', 'Ora', 'Tipo', 'Valida dal', 'Valida al', 'Note'];
+fogli['Orario'] = new Foglio([
+  ['Docente', 'Giorno', 'Ora', 'Classe', 'Disciplina', 'Aula'],
+  ['Bianchi Anna', 'Lunedì', 1, '3A', 'Italiano', ''],
+  ['Bianchi Anna', 'Lunedì', 2, '3A', 'Italiano', ''],
+  ['Bianchi Anna', 'Lunedì', 4, '5C', 'Italiano', ''],
+  ['Bianchi Anna', 'Martedì', 1, '4B', 'Italiano', ''],
+  ['Verdi Luca', 'Lunedì', 2, '3A', 'Informatica', ''],   // compresente con Bianchi
+  ['Verdi Luca', 'Lunedì', 3, '3A', 'Informatica', ''],
+  ['Neri Sara', 'Lunedì', 1, '4B', 'Matematica', ''],
+  ['Neri Sara', 'Lunedì', 2, '5C', 'Matematica', ''],
+  ['Neri Sara', 'Lunedì', 3, '5C', 'Matematica', '']
+]);
+function giornata(assenti, disponibilita, uscite) {
+  fogli['Assenti'] = new Foglio([ASSENTI].concat(assenti));
+  fogli['Disponibilità'] = new Foglio([DISP].concat(disponibilita));
+  fogli['Classi in uscita'] = new Foglio([['Data', 'Classe', 'Dalla ora', 'Alla ora', 'Accompagnatori', 'Note']].concat(uscite || []));
+  const esito = api.calcolaSostituzioni_(LUN);
+  const per = {};
+  fogli['Assenti'].v.slice(1).forEach(function (r) { per[r[1] + ' ' + r[2]] = r[7]; });
+  return { esito: esito, per: per, righe: fogli['Assenti'].v.slice(1) };
+}
+const soloDocente = [LUN, '', '', 'Bianchi Anna', '', 'Malattia', '', '', ''];
+
+// Bastano data e docente; Verdi resta in classe alla 2ª; la quinta esce prima anche se Blu è libera.
+let g = giornata([soloDocente.slice()], [['Blu Elena', 'Lunedì', 1, 'Disposizione', '', '', ''],
+  ['Blu Elena', 'Lunedì', 4, 'Disposizione', '', '', '']]);
+console.log('\nscenario 7:', JSON.stringify(g.per), JSON.stringify(g.esito));
+assert.strictEqual(g.righe.length, 3, 'una riga per ogni ora di lezione del lunedì');
+assert.strictEqual(g.per['1 3A'], 'Blu Elena');
+assert.strictEqual(g.per['2 3A'], 'Verdi Luca (compresenza)');
+assert.strictEqual(g.per['4 5C'], 'ESCE ORE 11:00');
+assert.strictEqual(g.esito.compresenza, 1);
+assert.strictEqual(g.esito.orarioRidotto, 1);
+assert.strictEqual(g.esito.scoperte.length, 0);
+
+// Ricalcolare non duplica le righe.
+api.calcolaSostituzioni_(LUN);
+assert.strictEqual(fogli['Assenti'].v.length, 4);
+
+// Una terza entra dopo solo se non c'è nessuno.
+g = giornata([soloDocente.slice()], []);
+assert.strictEqual(g.per['1 3A'], 'ENTRA ORE 9:00');
+
+// Permesso orario "1-2": solo quelle ore, e alla 4ª Bianchi resta impiegabile.
+g = giornata([[LUN, '1-2', '', 'Bianchi Anna', '', 'Permesso orario', '', '', ''],
+  [LUN, 5, '4B', 'Neri Sara', 'Matematica', 'Permesso orario', '', '', '']],
+  [['Bianchi Anna', 'Lunedì', 5, 'Disposizione', '', '', '']]);
+assert.deepStrictEqual(Object.keys(g.per).sort(), ['1 3A', '2 3A', '5 4B']);
+assert.strictEqual(g.per['5 4B'], 'Bianchi Anna', 'con un permesso orario il docente è impiegabile nelle altre ore');
+
+// 5C in uscita con Verdi: la sua ora non si copre, Neri si libera, Verdi non è più compresente.
+g = giornata([soloDocente.slice()], [], [[LUN, '5C', '', '', 'Verdi Luca', 'teatro']]);
+console.log('uscita:', JSON.stringify(g.per), JSON.stringify(g.esito.avvisi));
+assert.strictEqual(g.per['4 5C'], 'IN USCITA');
+assert.strictEqual(g.per['2 3A'], 'Neri Sara');
+assert.ok(/Verdi Luca accompagna/.test(g.esito.avvisi[0]), 'avvisa delle lezioni scoperte dell\'accompagnatore');
+
+// Docente senza lezioni quel giorno: riga "//", niente da coprire.
+fogli['Orario'].v = fogli['Orario'].v.filter(function (r) { return !(r[0] === 'Bianchi Anna' && r[1] === 'Lunedì'); });
+g = giornata([soloDocente.slice()], []);
+assert.strictEqual(g.righe[0][2], '//');
+assert.strictEqual(g.esito.scoperte.length, 0);
 
 console.log('\nTutte le verifiche superate.');

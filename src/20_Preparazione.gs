@@ -15,6 +15,8 @@ function preparaFoglio() {
   preparaElenchi_(ss); // prima dei fogli che ne usano le colonne per i menu a tendina
   preparaAssenti_(ss, oreMax);
   preparaDisponibilita_(ss, oreMax);
+  preparaOrario_(ss, oreMax);
+  preparaUscite_(ss, oreMax);
   preparaStorico_(ss);
   ordinaFogli_(ss);
 
@@ -22,8 +24,9 @@ function preparaFoglio() {
     'Struttura creata o aggiornata.\n\n' +
     '1. Compila "Consigli di classe" (una riga per docente/classe/disciplina).\n' +
     '2. Compila "Disponibilità" con le ore a disposizione.\n' +
-    '3. Registra le assenze del giorno in "Assenti".\n' +
-    '4. Usa il menu Sostituzioni ▸ Calcola e crea il documento.');
+    '3. Incolla l\'orario delle lezioni in "Orario" (facoltativo, ma serve per compresenze e uscite).\n' +
+    '4. Registra le assenze del giorno in "Assenti": con l\'orario bastano data e docente.\n' +
+    '5. Usa il menu Sostituzioni ▸ Calcola e crea il documento.');
 }
 
 function foglioOCrea_(ss, nome) {
@@ -34,6 +37,8 @@ function foglioOCrea_(ss, nome) {
 
 /** Scrive le intestazioni e applica lo stile della riga di testata. */
 function intestazioni_(foglio, intestazioni) {
+  const mancanti = intestazioni.length - foglio.getMaxColumns();
+  if (mancanti > 0) { foglio.insertColumnsAfter(foglio.getMaxColumns(), mancanti); }
   foglio.getRange(1, 1, 1, intestazioni.length).setValues([intestazioni]);
   foglio.getRange(1, 1, 1, intestazioni.length)
     .setFontWeight('bold')
@@ -53,7 +58,14 @@ function preparaAssenti_(ss, oreMax) {
 
   const righe = Math.max(foglio.getMaxRows() - 1, 1);
   foglio.getRange(2, COL_ASSENTI.DATA, righe, 1).setNumberFormat('dd/mm/yyyy');
+  // Formato testo: "2-4" non deve diventare il 2 aprile.
+  foglio.getRange(2, COL_ASSENTI.ORA, righe, 1).setNumberFormat('@').setHorizontalAlignment('center');
   validazioneElenco_(foglio.getRange(2, COL_ASSENTI.ORA, righe, 1), serieOre_(oreMax));
+  foglio.getRange(1, COL_ASSENTI.ORA).setNote('Con il foglio "Orario" compilato bastano data e docente: ' +
+    'le ore e le classi si aggiungono da sole.\nPer un\'assenza parziale scrivi le ore ("2-4" oppure "1, 3") ' +
+    'e scegli il tipo "' + TIPO_PERMESSO_ORARIO + '".');
+  foglio.getRange(1, COL_ASSENTI.CRITERIO).setNote('Diventa la colonna "Motivazione" del documento.\n' +
+    'Se scrivi tu il sostituto, cancella il criterio o scrivi la tua motivazione: la riga non viene più ricalcolata.');
   validazioneDaRange_(foglio, COL_ASSENTI.CLASSE, 'A');     // classi
   validazioneDaRange_(foglio, COL_ASSENTI.DOCENTE, 'B');    // docenti
   validazioneDaRange_(foglio, COL_ASSENTI.DISCIPLINA, 'C'); // discipline
@@ -63,12 +75,19 @@ function preparaAssenti_(ss, oreMax) {
   foglio.getRange(2, COL_ASSENTI.SOSTITUTO, righe, 2).setBackground('#f3f3f3');
 
   // Evidenzia in rosso le ore rimaste scoperte.
+  // Evidenzia in giallo entrate posticipate e uscite anticipate: vanno comunicate alle famiglie.
+  const intervallo = foglio.getRange(2, 1, righe, INTESTAZIONI.ASSENTI.length);
+  const orarioRidotto = SpreadsheetApp.newConditionalFormatRule()
+    .whenFormulaSatisfied('=REGEXMATCH(TO_TEXT($H2),"^(ENTRA|ESCE)")')
+    .setBackground('#fff2cc')
+    .setRanges([intervallo])
+    .build();
   const regola = SpreadsheetApp.newConditionalFormatRule()
     .whenFormulaSatisfied('=AND($D2<>"",$H2="")')
     .setBackground('#fce8e6')
-    .setRanges([foglio.getRange(2, 1, righe, INTESTAZIONI.ASSENTI.length)])
+    .setRanges([intervallo])
     .build();
-  foglio.setConditionalFormatRules([regola]);
+  foglio.setConditionalFormatRules([regola, orarioRidotto]);
 
   larghezze_(foglio, [95, 55, 90, 200, 180, 130, 220, 200, 260]);
   return foglio;
@@ -106,13 +125,38 @@ function preparaConsigli_(ss) {
   return foglio;
 }
 
+function preparaOrario_(ss, oreMax) {
+  const foglio = foglioOCrea_(ss, FOGLI.ORARIO);
+  intestazioni_(foglio, INTESTAZIONI.ORARIO);
+  const righe = Math.max(foglio.getMaxRows() - 1, 1);
+  validazioneElenco_(foglio.getRange(2, 2, righe, 1), GIORNI.slice(1));
+  validazioneElenco_(foglio.getRange(2, 3, righe, 1), serieOre_(oreMax));
+  foglio.getRange(1, 1).setNote('Una riga per ogni ora di lezione di ogni docente (i compresenti hanno ciascuno la propria).\n' +
+    'Due classi insieme si scrivono "3A MEC/3C EL".');
+  larghezze_(foglio, [220, 110, 55, 130, 220, 110]);
+  return foglio;
+}
+
+function preparaUscite_(ss, oreMax) {
+  const foglio = foglioOCrea_(ss, FOGLI.USCITE);
+  intestazioni_(foglio, INTESTAZIONI.USCITE);
+  const righe = Math.max(foglio.getMaxRows() - 1, 1);
+  foglio.getRange(2, 1, righe, 1).setNumberFormat('dd/mm/yyyy');
+  validazioneElenco_(foglio.getRange(2, 3, righe, 2), serieOre_(oreMax));
+  foglio.getRange(1, 2).setNote('Una o più classi separate da virgola. I loro docenti si liberano e diventano disponibili.');
+  foglio.getRange(1, 3).setNote('Vuoto = tutta la giornata.');
+  foglio.getRange(1, 5).setNote('Cognome e nome come nel foglio "Orario", separati da virgola: non vengono proposti come sostituti.');
+  larghezze_(foglio, [95, 180, 80, 80, 300, 260]);
+  return foglio;
+}
+
 function preparaStorico_(ss) {
   const foglio = foglioOCrea_(ss, FOGLI.STORICO);
   intestazioni_(foglio, INTESTAZIONI.STORICO);
   foglio.getRange(2, 1, Math.max(foglio.getMaxRows() - 1, 1), 1).setNumberFormat('dd/mm/yyyy');
   foglio.getRange(1, 1).setNote('Compilato automaticamente a ogni documento generato.\n' +
     'Serve a distribuire equamente le sostituzioni: non modificarlo a mano.');
-  larghezze_(foglio, [95, 55, 90, 200, 200, 260, 140, 260]);
+  larghezze_(foglio, [95, 55, 90, 200, 200, 260, 140, 260, 70]);
   return foglio;
 }
 
@@ -164,7 +208,7 @@ function preparaImpostazioni_(ss) {
 
 /** Mette i fogli nell'ordine di lavoro abituale. */
 function ordinaFogli_(ss) {
-  [FOGLI.ASSENTI, FOGLI.DISPONIBILITA, FOGLI.CONSIGLI, FOGLI.STORICO, FOGLI.IMPOSTAZIONI]
+  [FOGLI.ASSENTI, FOGLI.USCITE, FOGLI.DISPONIBILITA, FOGLI.ORARIO, FOGLI.CONSIGLI, FOGLI.STORICO, FOGLI.IMPOSTAZIONI]
     .forEach(function (nome, indice) {
       const foglio = ss.getSheetByName(nome);
       if (foglio) {

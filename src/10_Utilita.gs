@@ -54,6 +54,12 @@ function fusoOrario_() {
   return SpreadsheetApp.getActive().getSpreadsheetTimeZone() || 'Europe/Rome';
 }
 
+/** Data per esteso, come nei prospetti: "22 DICEMBRE 2026". */
+function dataEstesa_(data) {
+  const parti = dataItaliana_(data).split('/');
+  return Number(parti[0]) + ' ' + MESI[Number(parti[1]) - 1] + ' ' + parti[2];
+}
+
 /** Legge un foglio come array di oggetti {intestazione: valore, _riga: numeroRiga}. */
 function leggiFoglio_(ss, nomeFoglio) {
   const foglio = ss.getSheetByName(nomeFoglio);

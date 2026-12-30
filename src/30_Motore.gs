@@ -19,6 +19,9 @@
 function calcolaSostituzioni_(data) {
   const ss = SpreadsheetApp.getActive();
   const imp = leggiImpostazioni_(ss);
+  const orario = leggiOrarioDelGiorno_(ss, data);
+  const uscite = leggiUscite_(ss, data);
+  espandiAssenze_(ss, data, orario);
   const assenze = leggiAssenzeDelGiorno_(ss, data);
 
   if (!assenze.length) {
@@ -27,11 +30,14 @@ function calcolaSostituzioni_(data) {
   }
 
   const contesto = costruisciContesto_(ss, imp, data, assenze);
+  contesto.uscite = uscite;
   const disponibilita = leggiDisponibilita_(ss, data);
+  aggiungiLiberatiDaUscite_(disponibilita, orario, uscite);
 
   // Le assegnazioni manuali valgono come già fatte: occupano il docente e ne aumentano il carico.
   assenze.forEach(function (assenza) {
     if (assenza.bloccata) {
+      if (esitoSenzaDocente_(assenza.sostituto) || inCompresenza_(assenza.sostituto)) { return; }
       registraImpegno_(contesto, normalizza_(assenza.sostituto), assenza.ora);
     }
   });
@@ -39,9 +45,24 @@ function calcolaSostituzioni_(data) {
   const daCoprire = assenze.filter(function (a) { return !a.bloccata; });
   const scoperte = [];
   let aPagamento = 0;
+  const conteggi = { compresenza: 0, uscita: 0, orarioRidotto: 0 };
+  const usaCompresenze = imp.booleano('Usa le compresenze');
+  daCoprire.forEach(function (a) { a.risolta = risolviSenzaSostituto_(a, orario, contesto, usaCompresenze, conteggi); });
 
+  // La vicepresidenza, per le classi più grandi, preferisce far entrare dopo o uscire prima
+  // anche se qualcuno sarebbe disponibile: la soglia è nelle impostazioni (0 = mai).
+  const orarioRidotto = imp.booleano('Proponi entrata posticipata e uscita anticipata');
+  const annoPreferito = imp.numero('Entrata e uscita preferite dall\'anno');
+  if (orarioRidotto && annoPreferito) {
+    const aperte = daCoprire.filter(function (a) { return !a.risolta && a.ora && a.classe; });
+    conteggi.orarioRidotto += proponiOrarioRidotto_(aperte, orario, imp, annoPreferito);
+    aperte.forEach(function (a) { a.risolta = a.ridotta === true; });
+  }
+
+  const restanti = [];
   const perOra = {};
   daCoprire.forEach(function (assenza) {
+    if (assenza.risolta) { return; }
     if (!assenza.ora || !assenza.classe) {
       assenza.sostituto = '';
       assenza.criterio = MARCA_AUTO + 'riga incompleta: manca l\'ora o la classe';
@@ -88,8 +109,16 @@ function calcolaSostituzioni_(data) {
     aperte.forEach(function (assenza) {
       assenza.sostituto = '';
       assenza.criterio = MARCA_AUTO + 'nessun docente disponibile';
-      scoperte.push(ora + 'ª ora, ' + assenza.classe + ' (' + assenza.docente + ')');
+      restanti.push(assenza);
     });
+  });
+
+  if (orarioRidotto) {
+    conteggi.orarioRidotto += proponiOrarioRidotto_(restanti, orario, imp,
+      imp.numero('Anno minimo per entrata e uscita'));
+  }
+  restanti.forEach(function (a) {
+    if (!a.sostituto) { scoperte.push(a.ora + 'ª ora, ' + a.classe + ' (' + a.docente + ')'); }
   });
 
   scriviAssegnazioni_(ss, assenze);
@@ -97,10 +126,137 @@ function calcolaSostituzioni_(data) {
   return {
     totale: assenze.length,
     manuali: assenze.filter(function (a) { return a.bloccata; }).length,
-    assegnate: daCoprire.filter(function (a) { return a.sostituto; }).length,
+    assegnate: daCoprire.filter(function (a) { return a.sostituto && !a.risolta && !esitoSenzaDocente_(a.sostituto); }).length,
+    compresenza: conteggi.compresenza,
+    inUscita: conteggi.uscita,
+    orarioRidotto: conteggi.orarioRidotto,
+    avvisi: avvisiAccompagnatori_(uscite, orario, contesto),
     aPagamento: aPagamento,
     scoperte: scoperte
   };
+}
+
+/**
+ * Casi che non richiedono un sostituto: nessuna classe, classe in uscita, compresenza.
+ * @return {boolean} true se la riga è già risolta.
+ */
+function risolviSenzaSostituto_(assenza, orario, contesto, usaCompresenze, conteggi) {
+  if (senzaClasse_(assenza.classe)) {
+    assenza.sostituto = '//';
+    assenza.criterio = MARCA_AUTO + 'nessuna lezione da coprire';
+    return true;
+  }
+  if (!assenza.ora || !assenza.classe) { return false; }
+
+  const classi = classiDi_(assenza.classe);
+  if (inUscita_(contesto.uscite, classi, assenza.ora)) {
+    assenza.sostituto = ESITO_IN_USCITA;
+    assenza.criterio = MARCA_AUTO + 'classe in uscita';
+    conteggi.uscita++;
+    return true;
+  }
+
+  if (!usaCompresenze) { return false; }
+  // Ogni classe (possono essere due insieme) deve avere qualcuno che resta.
+  let collega = null;
+  const coperte = classi.every(function (classe) {
+    const presenti = (orario.perClasse[assenza.ora + '|' + classe] || []).filter(function (l) {
+      return l.chiave !== normalizza_(assenza.docente) && !assente_(contesto, l.chiave, assenza.ora) &&
+        !(contesto.occupati[assenza.ora] && contesto.occupati[assenza.ora][l.chiave]);
+    });
+    if (!presenti.length) { return false; }
+    // Se possibile resta il docente curricolare e non quello di sostegno.
+    presenti.sort(function (a, b) { return pesoRuolo_(contesto, a.chiave) - pesoRuolo_(contesto, b.chiave); });
+    collega = collega || presenti[0];
+    return true;
+  });
+  if (!coperte) { return false; }
+
+  assenza.sostituto = collega.nome + SUFFISSO_COMPRESENZA;
+  assenza.criterio = MARCA_AUTO + 'compresenza';
+  conteggi.compresenza++;
+  return true;
+}
+
+function pesoRuolo_(contesto, chiave) {
+  const ruolo = normalizza_(contesto.ruoloPerDocente[chiave]);
+  return ruolo === 'sostegno' ? 2 : (ruolo === 'compresenza' ? 1 : 0);
+}
+
+/** Il docente è assente (o fuori con una classe) in quell'ora. */
+function assente_(contesto, chiave, ora) {
+  return !!contesto.nonDisponibili[chiave] ||
+    !!(contesto.assentiPerOra[ora] && contesto.assentiPerOra[ora][chiave]) ||
+    inIntervallo_(contesto.uscite && contesto.uscite.accompagnatori[chiave], ora);
+}
+
+/** Vero per "IN USCITA", "ENTRA ORE 9:00", "ESCE ORE 13:00", "//": non sono docenti. */
+function esitoSenzaDocente_(testo) {
+  return /^\s*(in uscita|entra|esce|\/+|-+\s*$)/i.test(String(testo));
+}
+
+/** Vero se l'ora è coperta da un compresente: non è una sostituzione da contare nel carico. */
+function inCompresenza_(testo) {
+  return /\(compresenza\)|^\s*compresenza\s*$/i.test(String(testo));
+}
+
+/**
+ * Ore rimaste scoperte in testa o in coda alla giornata: la classe entra dopo o esce prima.
+ * Vale solo se le ore scoperte arrivano senza interruzioni fino al bordo della giornata.
+ */
+function proponiOrarioRidotto_(restanti, orario, imp, annoMinimo) {
+  const massimo = imp.numero('Massimo di ore per entrata o uscita') || 1;
+  const inizio = imp.numero('Ora di inizio delle lezioni') || 8;
+  const perClasse = {};
+  restanti.forEach(function (a) {
+    const classi = classiDi_(a.classe);
+    if (classi.length !== 1 || (parseInt(classi[0], 10) || 0) < annoMinimo) { return; }
+    if (!orario.ultimaOra[classi[0]]) { return; }
+    if (!perClasse[classi[0]]) { perClasse[classi[0]] = {}; }
+    perClasse[classi[0]][a.ora] = a;
+  });
+
+  let quante = 0;
+  Object.keys(perClasse).forEach(function (classe) {
+    const ore = perClasse[classe];
+    const prima = orario.primaOra[classe];
+    const ultima = orario.ultimaOra[classe];
+    let entra = prima;
+    while (ore[entra]) { entra++; }
+    let esce = ultima;
+    while (ore[esce]) { esce--; }
+    if (entra > ultima) { return; } // l'intera giornata è scoperta: decide una persona
+
+    Object.keys(ore).map(Number).forEach(function (ora) {
+      if (ora < entra && entra - prima <= massimo) {
+        ore[ora].sostituto = 'ENTRA ORE ' + (inizio + entra - 1) + ':00';
+        ore[ora].criterio = MARCA_AUTO + 'entrata posticipata';
+      } else if (ora > esce && ultima - esce <= massimo) {
+        ore[ora].sostituto = 'ESCE ORE ' + (inizio + esce) + ':00';
+        ore[ora].criterio = MARCA_AUTO + 'uscita anticipata';
+      } else { return; }
+      ore[ora].ridotta = true;
+      quante++;
+    });
+  });
+  return quante;
+}
+
+/** Accompagnatori che hanno lezione altrove e non sono stati registrati come assenti. */
+function avvisiAccompagnatori_(uscite, orario, contesto) {
+  const avvisi = [];
+  Object.keys(uscite.accompagnatori).forEach(function (chiave) {
+    const ore = (orario.perDocente[chiave] || []).filter(function (l) {
+      return l.classi.length && inIntervallo_(uscite.accompagnatori[chiave], l.ora) &&
+        !inUscita_(uscite, l.classi, l.ora) &&
+        !(contesto.assentiPerOra[l.ora] && contesto.assentiPerOra[l.ora][chiave]);
+    }).map(function (l) { return l.ora + 'ª ' + l.classe; });
+    if (ore.length) {
+      avvisi.push(uscite.accompagnatori[chiave][0].nome + ' accompagna un\'uscita ma ha lezione: ' +
+        ore.join(', ') + '. Aggiungi l\'assenza se va coperta.');
+    }
+  });
+  return avvisi;
 }
 
 /** Sceglie il miglior candidato per un'ora scoperta, o null se non ce ne sono. */
@@ -109,9 +265,7 @@ function scegliSostituto_(assenza, candidati, contesto) {
 
   candidati.forEach(function (candidato) {
     if (candidato.chiave === normalizza_(assenza.docente)) { return; }        // è lui l'assente
-    if (contesto.nonDisponibili[candidato.chiave]) { return; }                // assente in giornata
-    if (contesto.assentiPerOra[assenza.ora] &&
-        contesto.assentiPerOra[assenza.ora][candidato.chiave]) { return; }    // assente in quest'ora
+    if (assente_(contesto, candidato.chiave, assenza.ora)) { return; }        // assente o fuori con una classe
     if (contesto.occupati[assenza.ora] &&
         contesto.occupati[assenza.ora][candidato.chiave]) { return; }         // già impegnato in quest'ora
     if ((contesto.assegnateOggi[candidato.chiave] || 0) >= contesto.maxAlGiorno) { return; }
@@ -140,7 +294,7 @@ function valutaCandidato_(candidato, assenza, contesto) {
   const classi = contesto.classiPerDocente[candidato.chiave] || {};
   const discipline = contesto.disciplinePerDocente[candidato.chiave] || {};
 
-  const stessaClasse = !!classi[normalizza_(assenza.classe)];
+  const stessaClasse = classiDi_(assenza.classe).some(function (c) { return !!classi[c]; });
   const stessaDisciplina = !!(assenza.disciplinaChiave && discipline[assenza.disciplinaChiave]);
 
   let punti = 0;
@@ -190,9 +344,13 @@ function costruisciContesto_(ss, imp, data, assenze) {
   assenze.forEach(function (assenza) {
     const chiave = normalizza_(assenza.docente);
     if (!chiave) { return; }
-    if (escludiTuttoIlGiorno) { nonDisponibili[chiave] = true; }
-    if (!assentiPerOra[assenza.ora]) { assentiPerOra[assenza.ora] = {}; }
-    assentiPerOra[assenza.ora][chiave] = true;
+    // Una riga senza ore vale per tutta la giornata; il permesso orario solo per le sue ore.
+    const soloOre = normalizza_(assenza.tipoAssenza) === normalizza_(TIPO_PERMESSO_ORARIO) && assenza.ore.length > 0;
+    if (!assenza.ore.length || (escludiTuttoIlGiorno && !soloOre)) { nonDisponibili[chiave] = true; }
+    assenza.ore.forEach(function (ora) {
+      if (!assentiPerOra[ora]) { assentiPerOra[ora] = {}; }
+      assentiPerOra[ora][chiave] = true;
+    });
   });
 
   return {
@@ -228,8 +386,7 @@ function indicizzaConsigli_(ss) {
     if (!classiPerDocente[chiave]) { classiPerDocente[chiave] = {}; }
     if (!disciplinePerDocente[chiave]) { disciplinePerDocente[chiave] = {}; }
 
-    const classe = normalizza_(riga['Classe']);
-    if (classe) { classiPerDocente[chiave][classe] = true; }
+    classiDi_(riga['Classe']).forEach(function (classe) { classiPerDocente[chiave][classe] = true; });
     const disciplina = normalizza_(riga['Disciplina']);
     if (disciplina) { disciplinePerDocente[chiave][disciplina] = true; }
     const ruolo = String(riga['Ruolo'] || '').trim();
@@ -257,7 +414,8 @@ function leggiAssenzeDelGiorno_(ss, data) {
     const criterio = String(riga['Criterio'] || '').trim();
     return {
       _riga: riga._riga,
-      ora: aOra_(riga['Ora']) || 0,
+      ora: aOre_(riga['Ora'])[0] || 0,
+      ore: aOre_(riga['Ora']),
       classe: String(riga['Classe'] || '').trim(),
       docente: String(riga['Docente assente']).trim(),
       disciplina: String(riga['Disciplina'] || '').trim(),
@@ -324,12 +482,12 @@ function caricoStorico_(ss, data, giorni) {
   const limite = new Date(data.getTime() - giorni * 24 * 60 * 60 * 1000);
   const chiaveOggi = chiaveData_(data);
 
-  foglio.getRange(2, 1, foglio.getLastRow() - 1, INTESTAZIONI.STORICO.length).getValues()
+  foglio.getRange(2, 1, foglio.getLastRow() - 1, 5).getValues()
     .forEach(function (riga) {
       const quando = aData_(riga[0]);
       const sostituto = normalizza_(riga[4]);
-      if (!quando || !sostituto) { return; }
-      if (quando < limite || chiaveData_(quando) === chiaveOggi) { return; }
+      if (!quando || !sostituto || esitoSenzaDocente_(sostituto) || inCompresenza_(sostituto)) { return; }
+      if (quando < limite || chiaveData_(quando) >= chiaveOggi) { return; }
       carico[sostituto] = (carico[sostituto] || 0) + 1;
     });
 
