@@ -327,4 +327,10 @@ g = giornata([soloDocente.slice()], []);
 assert.strictEqual(g.righe[0][2], '//');
 assert.strictEqual(g.esito.scoperte.length, 0);
 
+// Docente con sole ore a disposizione, assente: niente da coprire e non viene proposto.
+g = giornata([[LUN, '', '', 'Viola Ada', '', 'Malattia', '', '', ''], [LUN, 1, '4B', 'Neri Sara', 'Matematica', '', '', '', '']],
+  [['Viola Ada', 'Lunedì', 1, 'Disposizione', '', '', '']]);
+assert.strictEqual(g.righe[0][2], '//');
+assert.notStrictEqual(g.per['1 4B'], 'Viola Ada');
+
 console.log('\nTutte le verifiche superate.');

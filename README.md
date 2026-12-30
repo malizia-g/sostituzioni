@@ -73,7 +73,8 @@ un quadrimestre) senza doverla cancellare.
 | 3A | Bianchi Anna | Italiano | Coordinatore |
 | 3A | Gialli Paolo | Sostegno | Sostegno |
 
-Una riga per ogni abbinamento docente-classe-disciplina. È anche la fonte di tutti i
+Una riga per ogni abbinamento docente-classe-disciplina. Chi ha solo ore a disposizione va
+scritto una volta con la classe vuota, altrimenti non compare negli elenchi. È anche la fonte di tutti i
 menu a tendina degli altri fogli: i nomi vanno scritti qui una volta sola e poi scelti
 dall'elenco, così non nascono varianti di ortografia.
 

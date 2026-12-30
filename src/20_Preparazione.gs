@@ -126,7 +126,8 @@ function preparaConsigli_(ss) {
   const righe = Math.max(foglio.getMaxRows() - 1, 1);
   validazioneElenco_(foglio.getRange(2, 4, righe, 1), RUOLI);
   foglio.getRange(1, 1).setNote('Una riga per ogni abbinamento docente-classe-disciplina.\n' +
-    'È la fonte degli elenchi a tendina degli altri fogli.');
+    'È la fonte degli elenchi a tendina degli altri fogli.\n' +
+    'Chi ha solo ore a disposizione va scritto con la classe vuota.');
 
   larghezze_(foglio, [90, 220, 220, 140]);
   return foglio;

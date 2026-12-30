@@ -140,7 +140,7 @@ function espandiAssenze_(ss, data, orario) {
   righe.forEach(function (riga) {
     if (String(riga['Classe']).trim() !== '') { return; }
     const docente = normalizza_(riga['Docente assente']);
-    if (!orario.perDocente[docente] && !docenteInOrario_(ss, docente)) { return; } // nome sconosciuto: lo segnala il motore
+    if (!orario.perDocente[docente] && !docenteNoto_(ss, docente)) { return; } // nome sconosciuto: lo segnala il motore
 
     const ore = aOre_(riga['Ora']);
     const lezioni = (orario.perDocente[docente] || []).filter(function (l) {
@@ -166,9 +166,11 @@ function espandiAssenze_(ss, data, orario) {
   });
 }
 
-/** Il docente compare nell'orario, anche se non in questo giorno. */
-function docenteInOrario_(ss, chiave) {
-  return leggiFoglio_(ss, FOGLI.ORARIO).some(function (r) { return normalizza_(r['Docente']) === chiave; });
+/** Il docente è noto, anche se quel giorno non ha lezioni o ha solo ore a disposizione. */
+function docenteNoto_(ss, chiave) {
+  return [FOGLI.ORARIO, FOGLI.CONSIGLI, FOGLI.DISPONIBILITA].some(function (nome) {
+    return !!ss.getSheetByName(nome) && leggiFoglio_(ss, nome).some(function (r) { return normalizza_(r['Docente']) === chiave; });
+  });
 }
 
 /** Docenti che in quell'ora avrebbero avuto lezione in una classe che è fuori. */
